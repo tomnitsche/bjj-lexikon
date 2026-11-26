@@ -23,7 +23,7 @@ function gg_nx_type( $name ) {
 	$n = mb_strtolower( (string) $name );
 	if ( strpos( $n, 'skills and drills' ) !== false ) { return 'sd'; }
 	if ( preg_match( '/pistole\s*3/u', $n ) )          { return 'p3'; }
-	if ( preg_match( '/pistole\s*1\s*&?\s*(amp;)?\s*2/u', $n ) ) { return 'p12'; }
+	if ( preg_match( '/pistole\s*1\s*(&amp;|&|und)?\s*(pistole\s*)?2\b/u', $n ) ) { return 'p12'; }
 	return '';
 }
 
@@ -129,7 +129,7 @@ function gg_nx_pick( $events, $location_id ) {
  * @param int $event_id     besuchter Kurs (Amelia-Event)
  * @param int $customer_id  Amelia-Kunde
  */
-function gg_nx_block( $event_id, $customer_id, $has_df_box = false ) {
+function gg_nx_block( $event_id, $customer_id, $code = '' ) {
 	global $wpdb;
 	$p  = $wpdb->prefix . 'amelia_';
 	$ev = $wpdb->get_row( $wpdb->prepare( "SELECT id, name, locationId FROM {$p}events WHERE id = %d", $event_id ) );
@@ -152,22 +152,25 @@ function gg_nx_block( $event_id, $customer_id, $has_df_box = false ) {
 		$lines = '';
 		foreach ( $evs as $e ) {
 			$d = date_i18n( 'd.m.', strtotime( $e->start ) );
-			$lines .= '<tr><td style="padding:6px 14px 6px 0;' . $F . 'font-size:20px;font-weight:800;color:#121314;white-space:nowrap;">' . esc_html( $d ) . '</td>'
+			$lines .= '<tr><td style="padding:6px 14px 6px 0;' . $F . 'font-size:17px;font-weight:800;color:#121314;white-space:nowrap;">' . esc_html( $d ) . '</td>'
 				. '<td style="padding:6px 0;' . $M . 'font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#5E6165;">' . esc_html( $e->city )
 				. ( $e->free <= 3 ? ' &middot; noch ' . (int) $e->free . ' ' . ( $e->free === 1 ? 'Platz' : 'Plätze' ) : '' ) . '</td></tr>';
 		}
-		$parts .= '<p style="margin:22px 0 0 0;' . $F . 'font-size:22px;line-height:1.1;font-weight:800;color:#121314;">' . esc_html( gg_nx_label( $from, $t ) ) . '</p>'
+		$parts .= '<p style="margin:22px 0 0 0;' . $F . 'font-size:18px;line-height:1.2;font-weight:800;color:#121314;">' . esc_html( gg_nx_label( $from, $t ) ) . '</p>'
 			. '<p style="margin:8px 0 6px 0;' . $F . 'font-size:15px;line-height:23px;color:#3A3C3F;">' . esc_html( gg_nx_pitch( $from, $t ) ) . '</p>'
 			. '<table role="presentation" cellpadding="0" cellspacing="0" border="0">' . $lines . '</table>';
 	}
 
-	$dfp = '<p style="margin:0;' . $F . 'font-size:22px;line-height:1.1;font-weight:800;color:#121314;">Dryfire-Trainer</p>'
-		. '<p style="margin:8px 0 0 0;' . $F . 'font-size:15px;line-height:23px;color:#3A3C3F;">10 Minuten am Tag zu Hause: fester Plan, Par-Timer, ohne Munition. Kostenlos, läuft im Browser. '
+	$codeTxt = '';
+	if ( $code ) {
+		$codeTxt = ( 'p12' === $from )
+			? ' Starte mit dem Grundlagen-Plan. Wenn die sitzen, schaltest du mit dem Code <strong style="color:#121314;letter-spacing:.06em;">' . esc_html( $code ) . '</strong> Stufe 2 frei (Rotpunkt, einhändig, 3&amp;2, FAST).'
+			: ' Mit dem Code <strong style="color:#121314;letter-spacing:.06em;">' . esc_html( $code ) . '</strong> startest du direkt mit Stufe 2 (Rotpunkt, einhändig, 3&amp;2, FAST).';
+	}
+	$dfp = '<p style="margin:0;' . $F . 'font-size:18px;line-height:1.2;font-weight:800;color:#121314;">Dryfire-Trainer</p>'
+		. '<p style="margin:6px 0 0 0;' . $F . 'font-size:15px;line-height:23px;color:#3A3C3F;">10 Minuten am Tag zu Hause, ohne Munition, kostenlos im Browser.' . $codeTxt . ' '
 		. '<a href="' . esc_url( $df ) . '" ' . $A . '>Trainer öffnen &rarr;</a></p>';
 
-	if ( $has_df_box ) {
-		$dfp = '<p style="margin:0;' . $F . 'font-size:15px;line-height:23px;color:#3A3C3F;"><strong style="color:#121314;">Dryfire-Trainer:</strong> 10 Minuten am Tag zu Hause, ohne Munition. Den Link und deinen Code für Stufe 2 findest du in dieser Mail.</p>';
-	}
 	if ( $from === 'p12' ) {
 		$intro = 'Die Basics aus Pistole 1&amp;2 sitzen nicht nach einem Tag. So festigst du sie:';
 		$body  = '<div style="margin-top:18px;">' . $dfp . '</div>' . $parts
@@ -193,27 +196,45 @@ function gg_nx_block( $event_id, $customer_id, $has_df_box = false ) {
 	return $html;
 }
 
-/* Einbau: in die Mail nach dem Kurs (Snippet 15, Filter gg_fb_mail_html), direkt unter den Zertifikatsabsatz aus Snippet 24.
- * Schalter Option gg_nx_mode: off | test (nur Mails an reload@) | live. Standard: test. */
+/* Einbau (26.11.2026, nach Toms Rückmeldung neu geordnet): Filter gg_fb_mail_html, ganz zum Schluss (Priorität 999).
+ * Aufbau der Mail nach dem Kurs:
+ *   1. Begrüßung + Dank   2. Kurszertifikat im Anhang   3. Bewertung (Hauptaktion) + Google
+ *   4. Kasten „Dein nächster Schritt“ (Folgekurse + Dryfire mit Code, ersetzt den Dryfire-Kasten aus Snippet 53)
+ *   5. Fragen/Antwort, Signatur   6. Fußzeile mit Abmelden (immer zuletzt)
+ * Schalter Option gg_nx_mode: off | test (nur Mails an reload@) | live. Bei off/test bleibt die Kundenmail unverändert. */
 add_filter( 'gg_fb_mail_html', function ( $html, $ev = null, $p = null, $to = null ) {
 	$mode = get_option( 'gg_nx_mode', 'test' );
 	if ( 'off' === $mode || ! is_array( $ev ) || empty( $ev['eventId'] ) ) { return $html; }
 	if ( 'test' === $mode && strtolower( (string) $to ) !== 'reload@greyground.de' ) { return $html; }
 	if ( false !== strpos( $html, 'gg-nx-block' ) ) { return $html; }
+
+	// Dryfire-Kasten aus Snippet 53 herausnehmen, Code merken
+	$code = '';
+	if ( preg_match( '#<div class="gg-df-code".*?</div>#s', $html, $m ) ) {
+		if ( preg_match( '#<strong[^>]*>([A-Z0-9]{4,})</strong>#', $m[0], $c ) ) { $code = $c[1]; }
+		$html = str_replace( $m[0], '', $html );
+	}
+	// Füllsatz vor der Bewertung streichen (die Frage selbst bleibt)
+	$html = preg_replace( '#<p[^>]*>Wir wollen jeden Kurs ein Stück besser machen\.[^<]*</p>#u', '', $html );
+
 	global $wpdb;
 	$cid = 0;
 	if ( is_array( $p ) && ! empty( $p['bid'] ) ) {
 		$cid = (int) $wpdb->get_var( $wpdb->prepare( "SELECT customerId FROM {$wpdb->prefix}amelia_customer_bookings WHERE id = %d", (int) $p['bid'] ) );
+	} elseif ( is_array( $p ) && ! empty( $p['email'] ) ) {
+		$cid = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}amelia_users WHERE email = %s AND type = 'customer' LIMIT 1", $p['email'] ) );
 	}
-	$block = gg_nx_block( (int) $ev['eventId'], $cid, false !== strpos( $html, 'gg-df-code' ) );
+	$block = gg_nx_block( (int) $ev['eventId'], $cid, $code );
 	if ( '' === $block ) { return $html; }
 	$block = '<div class="gg-nx-block">' . $block . '</div>';
-	$k = strpos( $html, 'Kurszertifikat' );
-	if ( false !== $k ) {
-		$end = strpos( $html, '</p>', $k );
-		if ( false !== $end ) { return substr( $html, 0, $end + 4 ) . $block . substr( $html, $end + 4 ); }
+
+	// Kasten nach der Bewertung (vor „Bei Problemen oder Fragen“) einsetzen
+	if ( preg_match( '#<p[^>]*>Bei Problemen oder Fragen#u', $html, $q, PREG_OFFSET_CAPTURE ) ) {
+		$at = $q[0][1];
+		return substr( $html, 0, $at ) . $block . substr( $html, $at );
 	}
-	$pos = 0;
-	for ( $i = 0; $i < 2; $i++ ) { $f = strpos( $html, '</p>', $pos ); if ( false === $f ) { break; } $pos = $f + 4; }
-	return $pos ? substr( $html, 0, $pos ) . $block . substr( $html, $pos ) : $html . $block;
-}, 15, 4 );
+	// Ersatz: vor die Signatur bzw. ans Ende
+	$at = strpos( $html, 'Bis bald am Stand' );
+	if ( false !== $at ) { $at = strrpos( substr( $html, 0, $at ), '<p' ); return substr( $html, 0, $at ) . $block . substr( $html, $at ); }
+	return $html . $block;
+}, 999, 4 );
